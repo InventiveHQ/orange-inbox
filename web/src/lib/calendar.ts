@@ -199,15 +199,14 @@ async function expandRecurrenceForRows(
   // typical workload this is a small set (a handful per series).
   const overridesByEvent = new Map<string, OverrideRow[]>();
   if (recurringIds.length > 0) {
-    const placeholders = recurringIds.map(() => "?").join(",");
     const { results } = await getDb()
       .prepare(
         `SELECT parent_event_id, original_starts_at, starts_at, ends_at,
                 summary, cancelled
            FROM calendar_event_overrides
-          WHERE parent_event_id IN (${placeholders})`,
+          WHERE parent_event_id IN (SELECT value FROM json_each(?))`,
       )
-      .bind(...recurringIds)
+      .bind(JSON.stringify(recurringIds))
       .all<OverrideRow>();
     for (const o of results ?? []) {
       const list = overridesByEvent.get(o.parent_event_id);
@@ -786,13 +785,12 @@ export async function promoteInvitesForThread(
   // migration (or via a path that didn't have a mailbox) gets its
   // mailbox_id filled in on this open.
   const uniqueUids = Array.from(new Set(invites.map(m => m.calendar_event.uid!)));
-  const placeholders = uniqueUids.map(() => "?").join(",");
   const { results: existing } = await getDb()
     .prepare(
       `SELECT ical_uid, mailbox_id FROM calendar_events
-        WHERE user_id = ? AND ical_uid IN (${placeholders})`,
+        WHERE user_id = ? AND ical_uid IN (SELECT value FROM json_each(?))`,
     )
-    .bind(userId, ...uniqueUids)
+    .bind(userId, JSON.stringify(uniqueUids))
     .all<{ ical_uid: string; mailbox_id: string | null }>();
   // UIDs we've already promoted *with* a mailbox attribution — those we
   // can skip entirely. UIDs whose mailbox_id is still NULL fall through

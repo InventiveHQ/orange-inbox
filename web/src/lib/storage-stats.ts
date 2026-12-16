@@ -160,7 +160,6 @@ export async function getTopThreads(limit = 50): Promise<ThreadRow[]> {
   // already joins mailboxes/domains conceptually (it stores mailbox_id), so
   // we join here to render a friendly "local_part@domain" label.
   const ids = top.map(([id]) => id);
-  const placeholders = ids.map(() => "?").join(",");
   const { results } = await getDb()
     .prepare(
       `SELECT ti.thread_id, ti.last_subject, ti.subject_normalized,
@@ -168,9 +167,9 @@ export async function getTopThreads(limit = 50): Promise<ThreadRow[]> {
          FROM threads_index ti
          INNER JOIN mailboxes mb ON mb.id = ti.mailbox_id
          INNER JOIN domains d ON d.id = mb.domain_id
-        WHERE ti.thread_id IN (${placeholders})`,
+        WHERE ti.thread_id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(...ids)
+    .bind(JSON.stringify(ids))
     .all<{
       thread_id: string;
       last_subject: string | null;

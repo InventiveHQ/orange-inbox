@@ -190,10 +190,9 @@ async function sweepR2Tombstones(env: Env): Promise<void> {
     }
 
     if (successful.length > 0) {
-      const placeholders = successful.map(() => "?").join(",");
       await env.DB
-        .prepare(`DELETE FROM r2_tombstones WHERE id IN (${placeholders})`)
-        .bind(...successful)
+        .prepare(`DELETE FROM r2_tombstones WHERE id IN (SELECT value FROM json_each(?))`)
+        .bind(JSON.stringify(successful))
         .run();
       console.log(`cron: cleared ${successful.length} r2 tombstones`);
     }
@@ -224,10 +223,9 @@ async function sweepTempUploads(env: Env): Promise<void> {
       }
     }
 
-    const placeholders = results.map(() => "?").join(",");
     await env.DB
-      .prepare(`DELETE FROM temp_uploads WHERE id IN (${placeholders})`)
-      .bind(...results.map(r => r.id))
+      .prepare(`DELETE FROM temp_uploads WHERE id IN (SELECT value FROM json_each(?))`)
+      .bind(JSON.stringify(results.map(r => r.id)))
       .run();
 
     console.log(`cron: swept ${results.length} stale temp_uploads`);

@@ -206,9 +206,9 @@ export async function listObservedAliases(userId: string): Promise<ObservedAlias
   const { results: promotedRows } = await getDb()
     .prepare(
       `SELECT mailbox_id, local_part FROM mailbox_aliases
-        WHERE mailbox_id IN (${catchAlls.map(() => "?").join(",")})`,
+        WHERE mailbox_id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(...catchAlls.map(c => c.mailbox_id))
+    .bind(JSON.stringify(catchAlls.map(c => c.mailbox_id)))
     .all<{ mailbox_id: string; local_part: string }>();
   const promoted = new Set(
     (promotedRows ?? []).map(r => `${r.mailbox_id}|${r.local_part.toLowerCase()}`),

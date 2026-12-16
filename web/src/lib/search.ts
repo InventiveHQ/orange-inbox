@@ -319,7 +319,6 @@ export async function searchThreads(
   // visibility (only return hits on mailboxes the user can read) and gives
   // us mailbox_local_part / domain_name without per-row lookups.
   const mailboxIds = Array.from(new Set(allHits.map(h => h.mailbox_id)));
-  const mbPlaceholders = mailboxIds.map(() => "?").join(",");
   const { results: mbRows } = await getDb()
     .prepare(
       `SELECT mb.id, mb.local_part, d.name AS domain_name
@@ -327,24 +326,23 @@ export async function searchThreads(
          INNER JOIN domains d ON d.id = mb.domain_id
          INNER JOIN user_mailbox_access uma ON uma.mailbox_id = mb.id
         WHERE uma.user_id = ?
-          AND mb.id IN (${mbPlaceholders})`,
+          AND mb.id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(userId, ...mailboxIds)
+    .bind(userId, JSON.stringify(mailboxIds))
     .all<{ id: string; local_part: string; domain_name: string }>();
   const mailboxMap = new Map((mbRows ?? []).map(m => [m.id, m]));
 
   // Thread metadata from threads_index (control DB). For is:* filters we
   // pull the columns we need to filter on alongside the display fields.
   const threadIds = Array.from(new Set(allHits.map(h => h.thread_id)));
-  const tiPlaceholders = threadIds.map(() => "?").join(",");
   const { results: tiRows } = await getDb()
     .prepare(
       `SELECT thread_id, subject_normalized, last_message_at,
               unread_count, starred
          FROM threads_index
-        WHERE thread_id IN (${tiPlaceholders})`,
+        WHERE thread_id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(...threadIds)
+    .bind(JSON.stringify(threadIds))
     .all<{
       thread_id: string;
       subject_normalized: string;
@@ -455,12 +453,11 @@ async function searchOneDb(
   const where: string[] = [];
   const params: unknown[] = [];
 
-  // Mailbox scoping. IN (?,?,...) keeps us inside the parameteriser even
-  // when the list has 50+ entries.
+  // Mailbox scoping. One JSON-array parameter (json_each) so the list
+  // length never counts against D1's ~100 bound-variable cap.
   if (mailboxIds && mailboxIds.length > 0) {
-    const placeholders = mailboxIds.map(() => "?").join(",");
-    where.push(`m.mailbox_id IN (${placeholders})`);
-    params.push(...mailboxIds);
+    where.push(`m.mailbox_id IN (SELECT value FROM json_each(?))`);
+    params.push(JSON.stringify(mailboxIds));
   }
 
   // String operators. LIKE with %-wraps does substring matching, which is

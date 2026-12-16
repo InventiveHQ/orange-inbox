@@ -254,17 +254,16 @@ async function validateInput(userId: string, input: RuleInput): Promise<Normalis
     .filter((a): a is Extract<RuleAction, { type: "apply_label" }> => a.type === "apply_label")
     .map(a => a.label_id);
   if (labelIds.length > 0) {
-    const placeholders = labelIds.map(() => "?").join(",");
     const { results } = await getDb()
       .prepare(
         `SELECT l.id
            FROM labels l
            LEFT JOIN user_mailbox_access uma
              ON uma.mailbox_id = l.mailbox_id AND uma.user_id = ?
-          WHERE l.id IN (${placeholders})
+          WHERE l.id IN (SELECT value FROM json_each(?))
             AND (l.mailbox_id IS NULL OR uma.user_id IS NOT NULL)`,
       )
-      .bind(userId, ...labelIds)
+      .bind(userId, JSON.stringify(labelIds))
       .all<{ id: string }>();
     const visible = new Set((results ?? []).map(r => r.id));
     for (const id of labelIds) {

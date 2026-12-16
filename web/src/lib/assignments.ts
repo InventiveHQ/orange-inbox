@@ -65,7 +65,6 @@ export async function bulkGetAssignments(
 ): Promise<Map<string, ThreadAssignment>> {
   const out = new Map<string, ThreadAssignment>();
   if (threadIds.length === 0) return out;
-  const placeholders = threadIds.map(() => "?").join(",");
   const { results } = await getDb()
     .prepare(
       `SELECT ta.thread_id, ta.assignee_id, ta.assigned_by, ta.assigned_at,
@@ -77,9 +76,9 @@ export async function bulkGetAssignments(
          FROM thread_assignments ta
          LEFT JOIN users u  ON u.id  = ta.assignee_id
          LEFT JOIN users ru ON ru.id = ta.resolved_by
-        WHERE ta.thread_id IN (${placeholders})`,
+        WHERE ta.thread_id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(...threadIds)
+    .bind(JSON.stringify(threadIds))
     .all<ThreadAssignment>();
   for (const r of results ?? []) out.set(r.thread_id, r);
   return out;

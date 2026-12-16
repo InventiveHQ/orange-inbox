@@ -84,16 +84,15 @@ export async function GET(req: NextRequest) {
     const mailDbs = await getActiveMailDbs();
     const rowsPerDb: Row[][] = await Promise.all(
       mailDbs.map(async ({ db }) => {
-        const placeholders = mailboxIds.map(() => "?").join(",");
         const { results } = await db
           .prepare(
             `SELECT id, mailbox_id, raw_r2_key, direction, message_id_header,
                     subject, date, from_addr, from_name, to_json, cc_json, bcc_json
                FROM messages
-              WHERE mailbox_id IN (${placeholders})
+              WHERE mailbox_id IN (SELECT value FROM json_each(?))
               ORDER BY date ASC`,
           )
-          .bind(...mailboxIds)
+          .bind(JSON.stringify(mailboxIds))
           .all<Row>();
         return results ?? [];
       }),
