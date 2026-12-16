@@ -527,13 +527,12 @@ export async function sendMessage(userId: string, input: SendInput): Promise<Sen
   // The R2 blobs themselves are left for a future sweeper — they're harmless
   // orphans, and removing them in the hot send path would double the work.
   if (input.attachmentIds?.length) {
-    const placeholders = input.attachmentIds.map(() => "?").join(",");
     controlStmts.push(
       controlDb
         .prepare(
-          `DELETE FROM temp_uploads WHERE user_id = ? AND id IN (${placeholders})`,
+          `DELETE FROM temp_uploads WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
         )
-        .bind(userId, ...input.attachmentIds),
+        .bind(userId, JSON.stringify(input.attachmentIds)),
     );
   }
   if (controlStmts.length > 0) await controlDb.batch(controlStmts);

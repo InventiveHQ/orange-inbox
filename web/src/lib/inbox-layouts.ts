@@ -372,7 +372,6 @@ export async function loadPaneThreads(
   // Search results are already de-duped per thread and sorted by message_date
   // desc — preserve that ordering when we hydrate to ThreadListItem.
   const threadIds = results.map(r => r.thread_id);
-  const placeholders = threadIds.map(() => "?").join(",");
   const sql = `
     SELECT
       ti.thread_id AS id,
@@ -412,7 +411,7 @@ export async function loadPaneThreads(
     INNER JOIN domains d   ON d.id = mb.domain_id
     INNER JOIN user_mailbox_access uma ON uma.mailbox_id = ti.mailbox_id
     WHERE uma.user_id = ?
-      AND ti.thread_id IN (${placeholders})
+      AND ti.thread_id IN (SELECT value FROM json_each(?))
   `;
   interface PaneRow {
     id: string;
@@ -439,7 +438,7 @@ export async function loadPaneThreads(
   }
   const { results: rows } = await getDb()
     .prepare(sql)
-    .bind(userId, ...threadIds)
+    .bind(userId, JSON.stringify(threadIds))
     .all<PaneRow>();
 
   // Re-sort to match the search-result order (the IN clause doesn't preserve

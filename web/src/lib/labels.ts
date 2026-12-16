@@ -71,16 +71,15 @@ export async function bulkLoadThreadLabels(
   const out = new Map<string, ThreadLabel[]>();
   if (threadIds.length === 0) return out;
 
-  const placeholders = threadIds.map(() => "?").join(",");
   const { results } = await getDb()
     .prepare(
       `SELECT tl.thread_id AS thread_id, l.id, l.name, l.color
          FROM thread_labels tl
          INNER JOIN labels l ON l.id = tl.label_id
-        WHERE tl.thread_id IN (${placeholders})
+        WHERE tl.thread_id IN (SELECT value FROM json_each(?))
         ORDER BY l.name`,
     )
-    .bind(...threadIds)
+    .bind(JSON.stringify(threadIds))
     .all<ThreadLabel & { thread_id: string }>();
 
   for (const row of results ?? []) {

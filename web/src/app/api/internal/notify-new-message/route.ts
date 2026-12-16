@@ -111,7 +111,6 @@ export async function POST(req: NextRequest) {
 async function computeUnreadTotals(userIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (userIds.length === 0) return out;
-  const placeholders = userIds.map(() => "?").join(",");
   const { results } = await getDb()
     .prepare(
       `SELECT uma.user_id AS user_id,
@@ -120,10 +119,10 @@ async function computeUnreadTotals(userIds: string[]): Promise<Map<string, numbe
          LEFT JOIN threads_index ti
            ON ti.mailbox_id = uma.mailbox_id
           AND ti.archived = 0
-        WHERE uma.user_id IN (${placeholders})
+        WHERE uma.user_id IN (SELECT value FROM json_each(?))
         GROUP BY uma.user_id`,
     )
-    .bind(...userIds)
+    .bind(JSON.stringify(userIds))
     .all<{ user_id: string; unread_total: number }>();
   for (const r of results ?? []) {
     out.set(r.user_id, Number(r.unread_total) || 0);

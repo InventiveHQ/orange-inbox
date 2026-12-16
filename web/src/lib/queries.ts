@@ -219,10 +219,12 @@ export async function listThreads(
     // listing at 200 anyway so a per-mailbox view cannot blow past it. The
     // up-front cap keeps the IN-list bounded; if more are requested we
     // truncate to the first N (most-recent — see the per-DB ORDER BY).
+    // Bind the whole list as ONE JSON parameter. D1 caps a statement at ~100
+    // bound variables, so one `?` per thread ID fails for any mailbox with
+    // more than ~100 matching threads ("too many SQL variables").
     const capped = threadIds.slice(0, 1000);
-    const placeholders = capped.map(() => "?").join(",");
-    where.push(`ti.thread_id IN (${placeholders})`);
-    binds.push(...capped);
+    where.push(`ti.thread_id IN (SELECT value FROM json_each(?))`);
+    binds.push(JSON.stringify(capped));
   }
 
   // Triage filter (#3 / #7). Same cross-DB fan-out shape as category — fetch
@@ -232,9 +234,8 @@ export async function listThreads(
     const threadIds = await collectThreadIdsForTriage(opts.triage);
     if (threadIds.length === 0) return [];
     const capped = threadIds.slice(0, 1000);
-    const placeholders = capped.map(() => "?").join(",");
-    where.push(`ti.thread_id IN (${placeholders})`);
-    binds.push(...capped);
+    where.push(`ti.thread_id IN (SELECT value FROM json_each(?))`);
+    binds.push(JSON.stringify(capped));
   }
 
   // Labels per thread come from `thread_labels` (the cache maintained by the
@@ -545,12 +546,13 @@ export async function getThreadDetail(userId: string, threadId: string): Promise
   );
   const senderMap = new Map<string, { email: string | null; display_name: string | null }>();
   if (senderIds.length > 0) {
-    const placeholders = senderIds.map(() => "?").join(",");
+    // One JSON-array parameter (json_each), not one `?` per ID — D1 caps
+    // bound variables per statement (~100).
     const { results: userRows } = await getDb()
       .prepare(
-        `SELECT id, email, display_name FROM users WHERE id IN (${placeholders})`,
+        `SELECT id, email, display_name FROM users WHERE id IN (SELECT value FROM json_each(?))`,
       )
-      .bind(...senderIds)
+      .bind(JSON.stringify(senderIds))
       .all<{ id: string; email: string | null; display_name: string | null }>();
     for (const u of userRows ?? []) {
       senderMap.set(u.id, { email: u.email, display_name: u.display_name });
@@ -600,14 +602,13 @@ export async function getThreadDetail(userId: string, threadId: string): Promise
     }
   >();
   if (uids.length > 0) {
-    const placeholders = uids.map(() => "?").join(",");
     const { results: stateRows } = await getDb()
       .prepare(
         `SELECT id, ical_uid, rsvp_status, cancelled
            FROM calendar_events
-          WHERE user_id = ? AND ical_uid IN (${placeholders})`,
+          WHERE user_id = ? AND ical_uid IN (SELECT value FROM json_each(?))`,
       )
-      .bind(userId, ...uids)
+      .bind(userId, JSON.stringify(uids))
       .all<{
         id: string;
         ical_uid: string;
@@ -635,15 +636,14 @@ export async function getThreadDetail(userId: string, threadId: string): Promise
     { count: number; last: number | null }
   >();
   if (trackedMessageIds.length > 0) {
-    const placeholders = trackedMessageIds.map(() => "?").join(",");
     const { results: statRows } = await getDb()
       .prepare(
         `SELECT message_id, COUNT(*) AS count, MAX(opened_at) AS last
            FROM message_read_events
-          WHERE message_id IN (${placeholders})
+          WHERE message_id IN (SELECT value FROM json_each(?))
           GROUP BY message_id`,
       )
-      .bind(...trackedMessageIds)
+      .bind(JSON.stringify(trackedMessageIds))
       .all<{ message_id: string; count: number; last: number | null }>();
     for (const s of statRows ?? []) {
       readStatsByMessageId.set(s.message_id, { count: s.count, last: s.last });
@@ -1090,7 +1090,6 @@ export async function listSpamReportedThreads(
   if (threadIds.size === 0) return [];
 
   const ids = Array.from(threadIds);
-  const placeholders = ids.map(() => "?").join(",");
   const sql = `
     SELECT
       ti.thread_id AS id,
@@ -1127,13 +1126,13 @@ export async function listSpamReportedThreads(
     INNER JOIN domains d   ON d.id = mb.domain_id
     INNER JOIN user_mailbox_access uma
             ON uma.mailbox_id = ti.mailbox_id AND uma.user_id = ?
-    WHERE ti.thread_id IN (${placeholders})
+    WHERE ti.thread_id IN (SELECT value FROM json_each(?))
     ORDER BY ti.last_message_at DESC
     LIMIT ?
   `;
   const { results } = await getDb()
     .prepare(sql)
-    .bind(userId, ...ids, limit)
+    .bind(userId, JSON.stringify(ids), limit)
     .all<ThreadListRow>();
   return (results ?? []).map(parseThreadListRow);
 }

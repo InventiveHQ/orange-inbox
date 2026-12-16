@@ -43,15 +43,14 @@ export async function findOrCreateThread(
   const mailDbs = await getActiveMailDbs(env);
 
   if (candidates.length > 0) {
-    const placeholders = candidates.map(() => "?").join(",");
     for (const { db } of mailDbs) {
       const hit = await db
         .prepare(
           `SELECT thread_id FROM messages
-           WHERE mailbox_id = ? AND message_id_header IN (${placeholders})
+           WHERE mailbox_id = ? AND message_id_header IN (SELECT value FROM json_each(?))
            LIMIT 1`,
         )
-        .bind(mailboxId, ...candidates)
+        .bind(mailboxId, JSON.stringify(candidates))
         .first<{ thread_id: string }>();
       if (hit) return { threadId: hit.thread_id, isNew: false, subjectNormalized };
     }

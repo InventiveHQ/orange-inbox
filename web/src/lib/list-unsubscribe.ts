@@ -300,14 +300,13 @@ export async function bulkUnsubscribeAndArchiveSender(
     .all<{ thread_id: string }>();
   const ids = (threadRows ?? []).map(r => r.thread_id);
   if (ids.length > 0) {
-    const placeholders = ids.map(() => "?").join(",");
     await getDb()
       .prepare(
         `UPDATE threads_index
             SET archived = 1, unread_count = 0
-          WHERE thread_id IN (${placeholders})`,
+          WHERE thread_id IN (SELECT value FROM json_each(?))`,
       )
-      .bind(...ids)
+      .bind(JSON.stringify(ids))
       .run();
   }
   return outcome;
